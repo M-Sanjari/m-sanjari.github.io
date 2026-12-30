@@ -460,8 +460,17 @@ function team(){
     const parent=$('team-list');
     for(const [heading,match] of groups){const members=people.filter(match);if(!members.length)continue;
       const section=el('section','content-section team-group');add(section,'h2',heading);
-      const preferred=['PhD','Undergraduate','Postdoc','Masters'];
-      const levels=uniq(members.map(level)).sort((a,b)=>(preferred.indexOf(a)<0?99:preferred.indexOf(a))-(preferred.indexOf(b)<0?99:preferred.indexOf(b))||a.localeCompare(b));
+      // Keep research fellows and postdoctoral researchers ahead of PhD and undergraduate members.
+      const levelRank=name=>{
+        const l=norm(name);
+        if(l.startsWith('researchfellow'))return 0;
+        if(l.startsWith('postdoc'))return 1;
+        if(l.startsWith('phd')||l.startsWith('doctoral'))return 2;
+        if(l.startsWith('undergrad'))return 3;
+        if(l.startsWith('master'))return 4;
+        return 99;
+      };
+      const levels=uniq(members.map(level)).sort((a,b)=>levelRank(a)-levelRank(b)||a.localeCompare(b));
       for(const name of levels){add(section,'h3',name,'team-level');const list=el('div','two-col');
         for(const r of ordered(members.filter(r=>level(r)===name))){
           const article=el('article');
