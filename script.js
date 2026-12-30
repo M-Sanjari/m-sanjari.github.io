@@ -449,7 +449,14 @@ function team(){
   return run('Research_Team','load-status',rows=>{
     const people=rows.filter(r=>val(r,'Name','Researcher_Name'));
     const level=r=>{const l=norm(val(r,'Level'));return ({phd:'PhD',undergraduate:'Undergraduate',postdoc:'Postdoc',postdoctoral:'Postdoc',masters:'Masters',master:'Masters'})[l]||val(r,'Level')||'Other researchers';};
-    const groups=[['Ongoing',r=>['ongoing','current','active'].includes(status(r))],['Alumni',r=>['alumni','alumnus','alumna','completed','past','former'].includes(status(r))],['Status not specified',r=>!['ongoing','current','active','alumni','alumnus','alumna','completed','past','former'].includes(status(r))]];
+    // Accept both legacy statuses and the new Google Sheets terminology.
+    const currentStatuses=['ongoing','current','active','currentmember','currentmembers'];
+    const alumniStatuses=['alumni','alumnus','alumna','completed','past','former'];
+    const groups=[
+      ['Current Members',r=>currentStatuses.includes(status(r))],
+      ['Alumni',r=>alumniStatuses.includes(status(r))],
+      ['Status not specified',r=>![...currentStatuses,...alumniStatuses].includes(status(r))]
+    ];
     const parent=$('team-list');
     for(const [heading,match] of groups){const members=people.filter(match);if(!members.length)continue;
       const section=el('section','content-section team-group');add(section,'h2',heading);
