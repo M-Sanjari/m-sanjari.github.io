@@ -67,7 +67,7 @@ async function load(sheet){
 }
 
 async function run(sheet,id,render){
-  try{render(await load(sheet));put(id,'');}
+  try{await render(await load(sheet));put(id,'');}
   catch(e){console.warn('Unable to load '+sheet,e);if($(id)){put(id,e.pendingLink?'This section is awaiting its Google Sheets connection.':'This information is temporarily unavailable. Please refresh the page to try again.');$(id).classList.add('error');}}
 }
 
@@ -159,8 +159,20 @@ async function bio(){
 }
 const projectTitle=r=>val(r,'Title','Project_Title','Name');
 const projectId=r=>val(r,'Project_ID','ID')||projectTitle(r);
-const projectPhoto=r=>val(r,'Cover_Image','Picture','Image','Photo','Project_Image');
-const projectDesc=r=>val(r,'Short_Description','Description','Full_Description');
+// Current Projects sheet: Project_ID, Title, Description, Collaborators, Status,
+// Link, picture, Funding_Organisation, Funding_Amount, Start_Year, End_Year,
+// Objectives, Outcomes, Grant_Reference. Older headings remain compatible.
+const projectPhoto=r=>val(r,'picture','Cover_Image','Image','Photo','Project_Image');
+const projectDesc=r=>val(r,'Description','Full_Description','Introduction','Short_Description');
+const projectFunder=r=>val(r,'Funding_Organisation','Funding_Organization','Funding_Body','Funding_Agency','Funder','Sponsor');
+const projectAmount=r=>val(r,'Funding_Amount','Grant_Amount');
+const projectPeriod=r=>{
+  const start=val(r,'Start_Year','Start','Year'),end=val(r,'End_Year','End');
+  if(start&&end)return join(uniq([start,end]),' – ');
+  if(start)return 'Started '+start;
+  if(end)return 'End: '+end;
+  return val(r,'Duration','Project_Period','Period');
+};
 // Resource URLs belong to individual records, rather than replacing project navigation.
 function recordLinkDestination(raw){
   raw=clean(raw);
@@ -240,7 +252,8 @@ function projects(){
       const title=projectTitle(r);if(!title)continue;count++;
       const a=el('article'),copy=el('div','project-copy'),h=el('h3');
       h.append(projectAnchor(r,title,'entry-link'));copy.append(h);
-      add(copy,'p',projectDesc(r),'description');add(copy,'p',join([val(r,'Funding','Funder'),period(r),val(r,'Status')]),'meta');
+      add(copy,'p',projectDesc(r),'description');
+      add(copy,'p',join([projectFunder(r)||val(r,'Funding'),projectPeriod(r),val(r,'Status')]),'meta');
       copy.append(projectAnchor(r,'View project','text-link'));a.append(copy);
       projectImageFrame(a,projectPhoto(r),title);parent.append(a);
     }
@@ -267,28 +280,93 @@ function appendProjectCitation(parent,reference){
   }
   parent.append(document.createTextNode(reference.slice(cursor)));
 }
-function projectPublications(r){
-  const entries=projectPublicationEntries(r);
-  if(!entries.length)return;
+// Match complete IDs, case-insensitively. Multiple IDs may be separated by
+// commas, semicolons, or newlines. Do not match partial IDs (V2G is not V2G2).
+const projectKey=value=>clean(value).toLowerCase();
+const linkedProjectKeys=r=>new Set(val(r,'Linked_Projects','Linked to project','Linked to projects','Linked_Project','Project_Labels')
+  .split(/[,;\r\n]+/).map(projectKey).filter(Boolean));
+
+async function projectPublications(r){
   const list=$('project-publications');
-  for(const reference of entries){
-    const li=el('li');appendProjectCitation(li,reference);list.append(li);
+  if(!list)return;
+  list.replaceChildren();
+  show('project-publications-section',false);
+  put('project-publications-status','');
+  const key=projectKey(val(r,'Project_ID','Label','Project_Label'));
+  if(key){
+    // Once a project has an ID, its publications have a single source of truth:
+    // the Publications tab. Do not duplicate legacy manual project citations.
+    try{
+      const rows=await load('Publications');
+      const related=rows.filter(pub=>publicationTitle(pub)&&linkedProjectKeys(pub).has(key))
+        .sort((a,b)=>yearNumber(val(b,'Year','Publication_Year'))-yearNumber(val(a,'Year','Publication_Year')));
+      for(const pub of related){
+        const li=el('li');li.append(renderCitation(pub,publicationType(pub)));list.append(li);
+      }
+    }catch(e){
+      console.warn('Unable to load related publications',e);
+      const message='Related publications are temporarily unavailable. Please refresh the page to try again.';
+      if($('project-publications-status'))put('project-publications-status',message);
+      else list.append(el('li','load-status',message));
+      show('project-publications-section');
+      return;
+    }
+  }else{
+    // Preserve existing projects without an ID during the transition.
+    for(const reference of projectPublicationEntries(r)){
+      const li=el('li');appendProjectCitation(li,reference);list.append(li);
+    }
   }
-  show('project-publications-section');
+  show('project-publications-section',list.children.length>0);
 }
+
 function project(){
   const id=new URLSearchParams(location.search).get('id');
-  return run('Projects','load-status',rows=>{
-    const r=rows.find(x=>projectId(x)===id);
+  return run('Projects','load-status',async rows=>{
+    // Keep old title-based and legacy ID links working after new IDs are assigned.
+    const r=rows.find(x=>id&&projectId(x)===id)
+      ||rows.find(x=>id&&(projectTitle(x)===id||val(x,'ID')===id))
+      ||rows.find(x=>id&&projectKey(projectId(x))===projectKey(id));
     if(!r){empty($('project-title').parentElement,'Project not found. Return to the research page to choose a project.');return;}
     const title=projectTitle(r);put('project-title',title);document.title=title+' | Research';
-    put('project-meta',join([period(r),val(r,'Status')]));put('project-description',val(r,'Full_Description','Description','Short_Description'));
-    projectImageFrame($('project-image-slot'),projectPhoto(r),title,true);
-    for(const [label,keys] of [['Funding',['Funding','Funder']],['Funding amount',['Funding_Amount']],['Role',['Role']],['Collaborators',['Collaborators']],['Status',['Status']]]){
-      const v=val(r,...keys);if(v){add($('project-fields'),'dt',label);add($('project-fields'),'dd',v);}
+    const meta=join([projectPeriod(r),val(r,'Status')]);
+    put('project-meta',meta);show('project-meta',!!meta);
+    const intro=projectDesc(r);
+    put('project-description',intro);show('project-intro-section',!!intro);
+    const picture=projectPhoto(r);
+    show('project-image-slot',!!picture);
+    if(picture)projectImageFrame($('project-image-slot'),picture,title,true);
+
+    const funder=projectFunder(r),amount=projectAmount(r);
+    // Only supplied values get a label. A legacy Funding cell remains supported
+    // when neither of the current funding columns has a value.
+    const fields=[
+      ['Funding organisation',funder],
+      ['Funding amount',amount],
+      ['Funding',!funder&&!amount?val(r,'Funding'):''],
+      ['Collaborators',val(r,'Collaborators','Partners','Project_Partners')],
+      ['Grant reference',val(r,'Grant_Reference','Grant_ID')]
+    ];
+    const details=$('project-fields');
+    for(const [label,v] of fields){
+      if(v){add(details,'dt',label);add(details,'dd',v);}
     }
-    const links=recordLinks(r,PROJECT_LINK_FIELDS);if(links.length){readMoreLinks($('project-links'),links,title);show('project-links-section');}
-    projectPublications(r);show('project-detail');
+    show('project-info-section',details.children.length>0);
+
+    for(const [id,keys] of [['objectives',['Objectives','Research_Objectives']],['outcomes',['Outcomes','Research_Outcomes','Impact','Project_Impact']]]){
+      const v=val(r,...keys);put('project-'+id,v);show('project-'+id+'-section',!!v);
+    }
+    const links=recordLinks(r,PROJECT_LINK_FIELDS);
+    if(links.length)readMoreLinks($('project-links'),links,title);
+    show('project-links-section',links.length>0);
+    show('project-detail');
+    // The project remains readable even if the Publications sheet fails to load.
+    put('load-status','');
+    await projectPublications(r);
+    // A title-only project needs no empty body. Keep the navigation links visible.
+    const sections=['project-image-slot','project-intro-section','project-info-section',
+      'project-objectives-section','project-outcomes-section','project-links-section','project-publications-section'];
+    if($('project-intro-section'))show('project-detail',sections.some(id=>$(id)&&!$(id).hidden));
   });
 }
 const publicationTitle=r=>val(r,'Title','Paper_Title','Publication_Title');
