@@ -591,3 +591,40 @@ function contact(){
 const pages={index:bio,research,projects,project,publications,teaching,awards,news,team,impact,contact};
 const current=document.body.dataset.page;
 if(pages[current])pages[current]();
+/* Independent visual enhancements. No spreadsheet data is modified. */
+(function initVisualIdentity(){
+  const header=document.querySelector('.site-header');
+  const nav=header?.querySelector('.nav');
+  const row=header?.querySelector('.nav-row');
+  if(!header||!nav||!row||header.classList.contains('menu-ready'))return;
+  if(!document.querySelector('link[rel~="icon"]')){
+    const favicon=document.createElement('link');
+    favicon.rel='icon';favicon.type='image/x-icon';favicon.href='favicon.ico';
+    document.head.append(favicon);
+  }
+  const currentLink=nav.querySelector('[aria-current="page"]');
+  const label=document.createElement('span');
+  label.className='mobile-page';label.textContent=currentLink?.textContent.trim()||'Menu';
+  nav.id=nav.id||'primary-nav';
+  const toggle=document.createElement('button');
+  toggle.type='button';toggle.className='menu-toggle';
+  toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',nav.id);
+  const glyph=document.createElement('span');glyph.setAttribute('aria-hidden','true');glyph.textContent='☰';
+  toggle.append(glyph,document.createTextNode('Menu'));
+  row.insertBefore(label,nav);row.insertBefore(toggle,nav);
+  header.classList.add('menu-ready');
+  function setOpen(open){nav.classList.toggle('is-open',open);toggle.setAttribute('aria-expanded',String(open));glyph.textContent=open?'×':'☰';}
+  toggle.addEventListener('click',()=>setOpen(toggle.getAttribute('aria-expanded')!=='true'));
+  nav.addEventListener('click',event=>{if(event.target.closest('a'))setOpen(false);});
+  document.addEventListener('click',event=>{if(!header.contains(event.target))setOpen(false);});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&nav.classList.contains('is-open')){setOpen(false);toggle.focus();}});
+  const desktop=window.matchMedia('(min-width:761px)');
+  desktop.addEventListener('change',()=>setOpen(false));
+  const top=document.createElement('button');
+  top.type='button';top.className='back-to-top';top.textContent='↑ Top';
+  top.setAttribute('aria-label','Back to top');top.hidden=true;
+  document.body.append(top);
+  function updateTop(){top.hidden=window.scrollY<350;}
+  window.addEventListener('scroll',updateTop,{passive:true});updateTop();
+  top.addEventListener('click',()=>{setOpen(false);window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});});
+})();
