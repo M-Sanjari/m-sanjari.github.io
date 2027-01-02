@@ -140,15 +140,22 @@ function empty(parent,text){parent.append(el('p','empty-message',text));}
 async function bio(){
   await Promise.all([
     run('Profile','profile-status',p=>{
-      const name=setIdentity(p);put('bio-name',name);document.title=name+' | Academic website';
+      const name=setIdentity(p);put('bio-name',name);document.title=name+' | Power Systems and Renewable Energy';
       put('tagline',val(p,'Tagline','Headline'));put('biography',val(p,'Biography','Bio'));
       const initials=val(p,'Name','Full_Name').split(/\s+/).filter(Boolean).slice(0,3).map(x=>x[0].toUpperCase()).join('');
       put('initials',initials||'MS');
       const photo=$('portrait-image');
-      if(image(photo,val(p,'Photo','Profile_Photo','Picture')||'images/profile.jpg',name,()=>show('portrait-fallback'))){
+      if(image(photo,val(p,'Photo','Profile_Photo','Picture')||'images/profile.jpg','Portrait of '+name,()=>show('portrait-fallback'))){
         photo.addEventListener('load',()=>show('portrait-fallback',false),{once:true});
       }
       profileLinks(p,$('profile-links'));
+      const schema=$('profile-schema');
+      if(schema){
+        const data=JSON.parse(schema.textContent);
+        const links=Array.from(document.querySelectorAll('#profile-links a[href]'),a=>a.href).filter(url=>/^https?:/.test(url));
+        if(links.length)data.mainEntity.sameAs=links;
+        schema.textContent=JSON.stringify(data);
+      }
     }),
     run('Positions','positions-status',rows=>{
       const p=positions(rows);
@@ -225,7 +232,15 @@ function projectImageFrame(parent,raw,title,detail=false){
   const message=el('small','','Image pending');fallback.append(message);frame.append(fallback);parent.append(frame);
   const src=projectImageSource(raw);
   if(!src){message.textContent='Image unavailable';return;}
-  const img=el('img','project-image-content');img.alt=title;img.loading=detail?'eager':'lazy';img.decoding='async';
+  const img=el('img','project-image-content');img.alt={
+    'microgrid-edb.png':'Microgrid combining demand response, power quality conditioning and hybrid energy storage',
+    'net-zero-microgrid.png':'Renewable generation and storage in a net-zero microgrid',
+    'ocean-wave-energy.png':'Australian wave energy potential and conversion of ocean waves into grid electricity',
+    'off-grid-sustainability.png':'Off-grid living and sustainable energy supply for eco-pods',
+    'offshore-hybrid.png':'Market-based site selection for hybrid offshore renewable energy',
+    'offshore-wind-solar-mcdm.png':'Multi-criteria assessment of offshore wind and floating solar sites',
+    'wams.png':'Wide-area power grid monitoring using synchronised phasor measurements'
+  }[src.split(/[?#]/)[0].split('/').pop()]||title;img.loading=detail?'eager':'lazy';img.decoding='async';
   img.addEventListener('load',()=>{img.classList.add('is-loaded');fallback.hidden=true;},{once:true});
   img.addEventListener('error',()=>{img.hidden=true;fallback.hidden=false;message.textContent='Image unavailable';},{once:true});
   frame.append(img);img.src=src;
@@ -320,6 +335,28 @@ async function projectPublications(r){
   show('project-publications-section',list.children.length>0);
 }
 
+function updateProjectSEO(r){
+  const url='https://m-sanjari.github.io/project.html?id='+encodeURIComponent(projectId(r));
+  const desc=(projectDesc(r)||'').replace(/\s+/g,' ').trim();
+  const summary=desc.length>160?desc.slice(0,157).replace(/\s+\S*$/,'')+'…':desc;
+  let canonical=document.querySelector('link[rel="canonical"]');
+  if(!canonical){
+    canonical=document.createElement('link');canonical.rel='canonical';document.head.append(canonical);
+  }
+  canonical.href=url;
+  function setMeta(key,value){
+    const attr=key.startsWith('og:')?'property':'name';
+    let tag=document.querySelector('meta['+attr+'="'+key+'"]');
+    if(!tag){
+      tag=document.createElement('meta');tag.setAttribute(attr,key);document.head.append(tag);
+    }
+    tag.content=value;
+  }
+  setMeta('og:url',url);
+  for(const key of ['og:title','twitter:title'])setMeta(key,document.title);
+  if(summary)for(const key of ['description','og:description','twitter:description'])setMeta(key,summary);
+}
+
 function project(){
   const id=new URLSearchParams(location.search).get('id');
   return run('Projects','load-status',async rows=>{
@@ -328,7 +365,7 @@ function project(){
       ||rows.find(x=>id&&(projectTitle(x)===id||val(x,'ID')===id))
       ||rows.find(x=>id&&projectKey(projectId(x))===projectKey(id));
     if(!r){empty($('project-title').parentElement,'Project not found. Return to the research page to choose a project.');return;}
-    const title=projectTitle(r);put('project-title',title);document.title=title+' | Research';
+    const title=projectTitle(r);put('project-title',title);document.title=title+' | Dr Mohammad Sanjari';updateProjectSEO(r);
     const meta=join([projectPeriod(r),val(r,'Status')]);
     put('project-meta',meta);show('project-meta',!!meta);
     const intro=projectDesc(r);
